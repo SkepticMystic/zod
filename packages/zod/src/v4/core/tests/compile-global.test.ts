@@ -87,3 +87,16 @@ test("global mode installs the validator validate reads", () => {
   expect(z.validate(schema, { name: "ok", extra: 1 })).toBe(true);
   expect(z.validate(schema, { name: 1 })).toBe(false);
 });
+
+test("a failed compiled parse compiles none of the schemas nested in it", () => {
+  const nested = z.object({ a: z.string() });
+  const schema = z.object({ nested });
+  const shim = nested._zod.run;
+  expect(schema.safeParse({ nested: { a: 1 } }).success).toBe(false);
+  expect(z.validate(schema, { nested: { a: 1 } })).toBe(false);
+  expect(nested._zod.run).toBe(shim);
+
+  // on its own it still compiles
+  expect(nested.parse({ a: "x" })).toEqual({ a: "x" });
+  expect(nested._zod.run).not.toBe(shim);
+});

@@ -15,6 +15,9 @@ import * as core from "./v4/core/index.js";
 
 let compiling = false;
 
+// registry mirror of the flag a compiled wrapper sets before it falls back
+const FALLBACK_FLAG = Symbol.for("zod.compile.fallback");
+
 core.globalConfig.postProcessor = (inst: any) => {
   if (compiling) return;
   const originalRun = inst._zod?.run;
@@ -22,7 +25,7 @@ core.globalConfig.postProcessor = (inst: any) => {
 
   const shim = (payload: any, ctx: any): any => {
     // Bypass the fast path for any non-forward / non-sync / check-skipping call. The runtime owns those contracts.
-    if (ctx?.async || ctx?.direction === "backward" || ctx?.skipChecks) {
+    if (ctx?.async || ctx?.direction === "backward" || ctx?.skipChecks || ctx?.[FALLBACK_FLAG]) {
       return originalRun(payload, ctx);
     }
 
