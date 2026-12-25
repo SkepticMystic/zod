@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import resolve from "@rollup/plugin-node-resolve";
@@ -55,6 +55,15 @@ async function bundle(code: string, onwarn: WarningHandlerWithDefault = () => {}
 describe("locale tree-shaking", () => {
   beforeAll(() => {
     if (!existsSync(BUILT_ENTRY)) throw new Error(`zod is not built — run \`nub run build\` first (${BUILT_ENTRY})`);
+  });
+
+  it("loads every locale from one file", async () => {
+    const index = path.join(path.dirname(BUILT_ENTRY), "v4/locales/index.js");
+    const imports = [...readFileSync(index, "utf8").matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
+    expect([...new Set(imports)].sort()).toEqual(["../core/util.js", "./en.js"]);
+    const locales = await import(index);
+    expect(locales.en).toBe((await import(path.join(path.dirname(index), "en.js"))).default);
+    expect(locales.de().localeError({ code: "too_small", origin: "string", minimum: 5, input: "" })).toContain(GERMAN);
   });
 
   for (const spec of SPECIFIERS) {
