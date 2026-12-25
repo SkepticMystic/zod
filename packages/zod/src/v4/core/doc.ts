@@ -31,13 +31,8 @@ export class Doc {
       return;
     }
 
-    const content = arg as string;
-    const lines = content.split("\n").filter((x) => x);
-    const minIndent = Math.min(...lines.map((x) => x.length - x.trimStart().length));
-    const dedented = lines.map((x) => x.slice(minIndent)).map((x) => " ".repeat(this.indent * 2) + x);
-    for (const line of dedented) {
-      this.content.push(line);
-    }
+    const pad = "  ".repeat(this.indent);
+    for (const line of (arg as string).split("\n")) if (line) this.content.push(pad + line);
   }
 
   compile(): any {
