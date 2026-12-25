@@ -3399,7 +3399,7 @@ export const $ZodRecord: core.$constructor<$ZodRecord> = /*@__PURE__*/ core.$con
         }
 
         // Numeric string fallback: if key is a numeric string and failed, retry with Number(key). This handles z.number(), z.literal([1, 2, 3]), and unions containing numeric literals
-        const checkNumericKey = typeof key === "string" && regexes.number.test(key) && keyResult.issues.length;
+        const checkNumericKey = keyResult.issues.length && typeof key === "string" && regexes.number.test(key);
         if (checkNumericKey) {
           const retryResult = def.keyType._zod.run({ value: Number(key), issues: [] }, ctx);
           if (retryResult instanceof Promise) {
