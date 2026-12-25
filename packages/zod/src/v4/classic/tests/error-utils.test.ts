@@ -934,3 +934,16 @@ test("error walkers handle path elements named after inherited methods", () => {
     }
   }
 });
+
+test("error walkers create nodes under a read-only inherited name", () => {
+  // a realm that freezes Object.prototype makes plain assignment of an inherited name throw
+  Object.defineProperty(Object.prototype, "locked", { value: 1, writable: false, configurable: true });
+  try {
+    const error = new z.ZodError([{ code: "custom", message: "no", path: ["locked"], input: 1 }]);
+    expect((z.treeifyError(error) as any).properties.locked).toEqual({ errors: ["no"] });
+    expect((z.formatError(error) as any).locked).toEqual({ _errors: ["no"] });
+    expect((z.flattenError(error) as any).fieldErrors.locked).toEqual(["no"]);
+  } finally {
+    delete (Object.prototype as any).locked;
+  }
+});
