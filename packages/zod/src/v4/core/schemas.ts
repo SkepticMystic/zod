@@ -1884,6 +1884,15 @@ export function handleArrayResult(result: ParsePayload<any>, final: ParsePayload
   final.value[index] = result.value;
 }
 
+// these hold the closures of an async child, so a sync parse allocates no scope for them
+function awaitAll(proms: Promise<unknown>[], payload: ParsePayload): util.MaybeAsync<ParsePayload> {
+  return proms.length ? Promise.all(proms).then(() => payload) : payload;
+}
+
+function awaitElement(result: Promise<ParsePayload>, final: ParsePayload<any[]>, index: number): Promise<void> {
+  return result.then((result) => handleArrayResult(result, final, index));
+}
+
 export const $ZodArray: core.$constructor<$ZodArray> = /*@__PURE__*/ core.$constructor("$ZodArray", (inst, def) => {
   $ZodType.init(inst, def);
 
@@ -1918,7 +1927,7 @@ export const $ZodArray: core.$constructor<$ZodArray> = /*@__PURE__*/ core.$const
       );
 
       if (result instanceof Promise) {
-        proms.push(result.then((result) => handleArrayResult(result, payload, i)));
+        proms.push(awaitElement(result, payload, i));
       } else {
         handleArrayResult(result, payload, i);
         // the element's payload is authoritative here, since handleArrayResult forwards every issue; an object's is not, because it drops a failed absent optional
@@ -1929,11 +1938,7 @@ export const $ZodArray: core.$constructor<$ZodArray> = /*@__PURE__*/ core.$const
       }
     }
 
-    if (proms.length) {
-      return Promise.all(proms).then(() => payload);
-    }
-
-    return payload; //handleArrayResultsAsync(parseResults, final);
+    return awaitAll(proms, payload);
   };
   capSize(inst, arraySize);
 });
@@ -2049,6 +2054,17 @@ export function handlePropertyResult(
   } else {
     (final.value as any)[key] = result.value;
   }
+}
+
+function awaitProperty(
+  result: Promise<ParsePayload>,
+  final: ParsePayload,
+  key: PropertyKey,
+  input: any,
+  optin: "optional" | "defaulted" | undefined,
+  optout: "optional" | undefined
+): Promise<void> {
+  return result.then((result) => handlePropertyResult(result, final, key, input, optin, optout));
 }
 
 export type $ZodObjectConfig = { out: Record<string, unknown>; in: Record<string, unknown> };
@@ -2180,7 +2196,7 @@ function handleCatchall(
     const r = _catchall.run({ value: input[key], issues: [] }, ctx);
 
     if (r instanceof Promise) {
-      proms.push(r.then((r) => handlePropertyResult(r, payload, key, input, optin, optout)));
+      proms.push(awaitProperty(r, payload, key, input, optin, optout));
     } else {
       handlePropertyResult(r, payload, key, input, optin, optout);
     }
@@ -2197,10 +2213,7 @@ function handleCatchall(
     });
   }
 
-  if (!proms.length) return payload;
-  return Promise.all(proms).then(() => {
-    return payload;
-  });
+  return awaitAll(proms, payload);
 }
 
 export const $ZodObject: core.$constructor<$ZodObject> = /*@__PURE__*/ core.$constructor("$ZodObject", (inst, def) => {
@@ -2280,14 +2293,14 @@ export const $ZodObject: core.$constructor<$ZodObject> = /*@__PURE__*/ core.$con
 
       const r = el._zod.run({ value: input[key], issues: [] }, ctx);
       if (r instanceof Promise) {
-        proms.push(r.then((r) => handlePropertyResult(r, payload, key, input, optin, optout)));
+        proms.push(awaitProperty(r, payload, key, input, optin, optout));
       } else {
         handlePropertyResult(r, payload, key, input, optin, optout);
       }
     }
 
     if (!catchall) {
-      return proms.length ? Promise.all(proms).then(() => payload) : payload;
+      return awaitAll(proms, payload);
     }
 
     return handleCatchall(proms, input, payload, ctx, value, inst, abortEarly === true);
@@ -3295,6 +3308,27 @@ export interface $ZodRecord<Key extends $ZodRecordKey = $ZodRecordKey, Value ext
   _zod: $ZodRecordInternals<Key, Value>;
 }
 
+function handleRecordValue(
+  result: ParsePayload,
+  final: ParsePayload<any>,
+  key: PropertyKey,
+  outKey: PropertyKey
+): void {
+  if (result.issues.length) {
+    util.pushPrefixed(final.issues, key, result.issues);
+  }
+  final.value[outKey] = result.value;
+}
+
+function awaitRecordValue(
+  result: Promise<ParsePayload>,
+  final: ParsePayload,
+  key: PropertyKey,
+  outKey: PropertyKey
+): Promise<void> {
+  return result.then((result) => handleRecordValue(result, final, key, outKey));
+}
+
 export const $ZodRecord: core.$constructor<$ZodRecord> = /*@__PURE__*/ core.$constructor("$ZodRecord", (inst, def) => {
   $ZodType.init(inst, def);
   const memo = core.globalConfig.memoizer;
@@ -3345,21 +3379,8 @@ export const $ZodRecord: core.$constructor<$ZodRecord> = /*@__PURE__*/ core.$con
           if (outKey === "__proto__") continue;
           const result = def.valueType._zod.run({ value: input[key], issues: [] }, ctx);
 
-          if (result instanceof Promise) {
-            proms.push(
-              result.then((result) => {
-                if (result.issues.length) {
-                  util.pushPrefixed(payload.issues, key, result.issues);
-                }
-                payload.value[outKey] = result.value;
-              })
-            );
-          } else {
-            if (result.issues.length) {
-              util.pushPrefixed(payload.issues, key, result.issues);
-            }
-            payload.value[outKey] = result.value;
-          }
+          if (result instanceof Promise) proms.push(awaitRecordValue(result, payload, key, outKey));
+          else handleRecordValue(result, payload, key, outKey);
         }
       }
 
@@ -3437,21 +3458,8 @@ export const $ZodRecord: core.$constructor<$ZodRecord> = /*@__PURE__*/ core.$con
 
         const result = def.valueType._zod.run({ value: input[key], issues: [] }, ctx);
 
-        if (result instanceof Promise) {
-          proms.push(
-            result.then((result) => {
-              if (result.issues.length) {
-                util.pushPrefixed(payload.issues, key, result.issues);
-              }
-              payload.value[outKey] = result.value;
-            })
-          );
-        } else {
-          if (result.issues.length) {
-            util.pushPrefixed(payload.issues, key, result.issues);
-          }
-          payload.value[outKey] = result.value;
-        }
+        if (result instanceof Promise) proms.push(awaitRecordValue(result, payload, key, outKey));
+        else handleRecordValue(result, payload, key, outKey);
       }
 
       if (unrecognized && unrecognized.length > 0) {
@@ -3466,10 +3474,7 @@ export const $ZodRecord: core.$constructor<$ZodRecord> = /*@__PURE__*/ core.$con
       }
     }
 
-    if (proms.length) {
-      return Promise.all(proms).then(() => payload);
-    }
-    return payload;
+    return awaitAll(proms, payload);
   };
 });
 

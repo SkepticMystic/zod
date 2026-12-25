@@ -902,3 +902,14 @@ test("a finite __proto__ key is ignored whether present or missing", () => {
   expect(Object.prototype.hasOwnProperty.call(parsed, "__proto__")).toBe(false);
   expect(schema.parse(Object.fromEntries([["__proto__", 123]]))).toEqual({});
 });
+
+test("late values keep their own key, and numeric keys still retry as numbers", async () => {
+  const late = z.number().refine((v) => new Promise((r) => setTimeout(() => r(v !== 2), 5 - v)));
+  for (const key of [z.string().toUpperCase(), z.enum(["a", "b", "c"]).transform((k) => k.toUpperCase())]) {
+    const schema = z.record(key as z.ZodType<string, string>, late);
+    expect(await schema.parseAsync({ a: 1, b: 3, c: 4 })).toEqual({ A: 1, B: 3, C: 4 });
+    expect((await schema.safeParseAsync({ a: 1, b: 2, c: 4 })).error!.issues.map((i) => i.path)).toEqual([["b"]]);
+  }
+  expect(z.record(z.number(), z.string()).parse({ 1: "a", "-2.5": "b" })).toEqual({ 1: "a", "-2.5": "b" });
+  expect(z.record(z.number(), z.string()).safeParse({ x: "a" }).success).toBe(false);
+});
