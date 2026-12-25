@@ -87,3 +87,16 @@ test("global mode installs the validator validate reads", () => {
   expect(z.validate(schema, { name: "ok", extra: 1 })).toBe(true);
   expect(z.validate(schema, { name: 1 })).toBe(false);
 });
+
+test("global mode takes over the validator its clone compiles", () => {
+  const schema = z.object({ a: z.string() });
+  schema.parse({ a: "x" });
+  const bag = schema._zod.bag as { validator: { definite?: boolean } };
+  const first = bag.validator;
+  expect(z.validate(schema, { a: 1 })).toBe(false);
+  const validator = bag.validator;
+  expect(validator).not.toBe(first);
+  expect([first.definite, validator.definite]).toEqual([true, true]);
+  expect(z.validate(schema, { a: "x" })).toBe(true);
+  expect(bag.validator).toBe(validator);
+});

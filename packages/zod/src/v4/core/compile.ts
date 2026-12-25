@@ -143,8 +143,14 @@ export function compile<T extends SomeType>(schema: T, options?: CompileOptions)
   try {
     const parser = compileFn(schema);
     const clone = installParser(schema, parser, collectsAt(schema));
-    // withParser leaves the parser as its own validator; the generated assert-only variant is better when we have one
-    clone._zod.bag.validator = compileValidator(schema, parser as CompiledFn<unknown>);
+    // withParser leaves the parser as its own validator; the generated assert-only variant replaces it, compiled on the first `validate`
+    const bag = clone._zod.bag as { validator: CompiledFn<unknown> };
+    const first: CompiledFn<unknown> = (input) => {
+      bag.validator = compileValidator(schema, parser as CompiledFn<unknown>);
+      return bag.validator(input);
+    };
+    first.definite = parser.definite;
+    bag.validator = first;
     return clone;
   } catch (err) {
     if (options?.strict) throw err;

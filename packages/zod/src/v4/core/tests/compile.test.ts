@@ -2140,3 +2140,17 @@ test("withParser rejects a parser whose output contradicts the schema", () => {
   withParser(z.string(), () => 123);
   expectTypeOf(withParser(z.string(), () => "ok")).toEqualTypeOf<z.ZodString>();
 });
+
+test("compile builds its validator on the first validate", () => {
+  const compiled = compile(z.object({ a: z.string() }));
+  const bag = compiled._zod.bag as { validator: { definite?: boolean } };
+  const first = bag.validator;
+  compiled.parse({ a: "x" });
+  expect(bag.validator).toBe(first);
+  expect(z.validate(compiled, { a: 1 })).toBe(false);
+  const validator = bag.validator;
+  expect(validator).not.toBe(first);
+  expect([first.definite, validator.definite]).toEqual([true, true]);
+  expect(z.validate(compiled, { a: "x" })).toBe(true);
+  expect(bag.validator).toBe(validator);
+});

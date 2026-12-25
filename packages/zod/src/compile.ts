@@ -38,7 +38,15 @@ core.globalConfig.postProcessor = (inst: any) => {
       // Only the run wrapper. Copying the compiled parse/safeParse closures would make their fallback re-enter this instance and run user callbacks a third time.
       inst._zod.run = compiled._zod.run;
       inst._zod.bag.fallbackRun = compiled._zod.bag.fallbackRun;
-      inst._zod.bag.validator = compiled._zod.bag.validator;
+      const { bag } = compiled._zod;
+      // the clone compiles its validator on first use, so take it over then
+      const first = (input: unknown) => {
+        const out = (bag.validator as any)(input);
+        inst._zod.bag.validator = bag.validator;
+        return out;
+      };
+      first.definite = (bag.validator as any).definite;
+      inst._zod.bag.validator = first;
     } catch {
       // Permanent fallback for unsupported schemas.
       inst._zod.run = originalRun;
