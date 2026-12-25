@@ -2917,6 +2917,32 @@ function handleIntersectionResults(
   right: ParsePayload,
   independent?: boolean
 ): ParsePayload {
+  const stopped = left.aborted || left.stopped || right.aborted || right.stopped;
+  if (left.issues.length || right.issues.length) mergeIssues(result, left, right, stopped, independent);
+  // already failing, and an unfinished value has nothing to merge
+  if (stopped) {
+    result.stopped = true;
+    return result;
+  }
+
+  const merged = mergeValues(left.value, right.value);
+
+  if (!merged.valid) {
+    if (util.aborted(result)) return result;
+    throw new Error(`Unmergable intersection. Error path: ` + `${JSON.stringify(merged.mergeErrorPath)}`);
+  }
+
+  result.value = merged.data;
+  return result;
+}
+
+function mergeIssues(
+  result: ParsePayload,
+  left: ParsePayload,
+  right: ParsePayload,
+  stopped: boolean | undefined,
+  independent?: boolean
+): void {
   // Track which side(s) reject each key. A key rejection is reported only when BOTH sides reject it, so a key owned by one branch survives the other's key schema. strictObject reports these as unrecognized_keys; a record with an open key schema reports one invalid_key per key.
   const unrecKeys = new Map<string, { l?: true; r?: true; u?: true }>();
   let unrecIssue: errors.$ZodRawIssue | undefined;
@@ -2958,7 +2984,6 @@ function handleIntersectionResults(
   }
 
   // a side that stopped early never ran past its key check, so with nothing else to report every key rejection stands
-  const stopped = left.aborted || left.stopped || right.aborted || right.stopped;
   const keep = stopped && result.issues.length === n;
 
   // Report only keys rejected by BOTH sides
@@ -2971,21 +2996,6 @@ function handleIntersectionResults(
   }
   if (aggregated.length) result.issues.push({ ...unrecIssue!, keys: aggregated });
   for (const iss of rejected) result.issues.push(iss);
-  // already failing, and an unfinished value has nothing to merge
-  if (stopped) {
-    result.stopped = true;
-    return result;
-  }
-
-  const merged = mergeValues(left.value, right.value);
-
-  if (!merged.valid) {
-    if (util.aborted(result)) return result;
-    throw new Error(`Unmergable intersection. Error path: ` + `${JSON.stringify(merged.mergeErrorPath)}`);
-  }
-
-  result.value = merged.data;
-  return result;
 }
 
 /////////////////////////////////////////
