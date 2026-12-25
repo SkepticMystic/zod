@@ -474,31 +474,21 @@ function mirrorProps(target: object, source: Record<PropertyKey, any>): void {
   }
 }
 
-// a spread copies an enumerable, writable, configurable data property exactly, and nothing else
-function spreadable(obj: object): boolean {
-  for (const key of Reflect.ownKeys(obj)) {
-    const desc = Object.getOwnPropertyDescriptor(obj, key)!;
-    if (!desc.writable || !desc.enumerable || !desc.configurable) return false;
+/** Copies `def` with the props of `rest` over it. `def` keeps its descriptors, so a `shape` or `defaultValue` accessor is copied without running it. */
+export function mergeDefs(def: Record<string, any>, ...rest: Record<string, any>[]): any {
+  const props = rest.length === 1 ? rest[0]! : Object.assign({}, ...rest);
+  const merged: any = {};
+  for (const key of Reflect.ownKeys(def) as string[]) {
+    if (Object.prototype.hasOwnProperty.call(props, key)) {
+      merged[key] = props[key];
+      continue;
+    }
+    const desc = Object.getOwnPropertyDescriptor(def, key)!;
+    // a plain write is cheaper, and gives the same descriptor for a plain property
+    if (desc.writable && desc.enumerable && desc.configurable && !(key in merged)) merged[key] = desc.value;
+    else Object.defineProperty(merged, key, desc);
   }
-  return true;
-}
-
-export function mergeDefs(...defs: Record<string, any>[]): any {
-  if (defs.every(spreadable)) {
-    let merged = {};
-    for (const def of defs) merged = { ...merged, ...def };
-    return merged;
-  }
-
-  // null prototype, so an own `__proto__` key is copied like any other rather than swallowed by the inherited setter
-  const mergedDescriptors: Record<string, PropertyDescriptor> = Object.create(null);
-
-  for (const def of defs) {
-    const descriptors = Object.getOwnPropertyDescriptors(def);
-    Object.assign(mergedDescriptors, descriptors);
-  }
-
-  return Object.defineProperties({}, mergedDescriptors);
+  return Object.assign(merged, props);
 }
 
 export function cloneDef(schema: schemas.$ZodType): any {
@@ -890,9 +880,7 @@ export function merge(a: schemas.$ZodObject, b: schemas.$ZodObject): any {
 
   const def = mergeDefs(a._zod.def, {
     shape: newShape,
-    get catchall() {
-      return b._zod.def.catchall;
-    },
+    catchall: b._zod.def.catchall,
     checks: b._zod.def.checks ?? [],
   });
 
